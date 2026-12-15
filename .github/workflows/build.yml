@@ -16,6 +16,8 @@ jobs:
           sw_vers
           xcodebuild -version
           swift --version
+      - name: Run tests
+        run: swift test
       - name: Build app
         run: scripts/build_app.sh "0.0.0-${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}"
       - uses: actions/upload-artifact@v4

@@ -22,7 +22,16 @@ struct MenuBarView: View {
             let sessions = store.activeSessions
             if !sessions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Aktive Entsperrungen").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("Aktive Entsperrungen").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        if sessions.count > 1 {
+                            Button("Alle beenden") {
+                                for s in sessions { store.endSession(s.rule.id) }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
                     ForEach(sessions) { session in
                         HStack {
                             Image(systemName: "lock.open").foregroundStyle(.green)

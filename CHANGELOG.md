@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.0]
+
+- Menüleiste: „Alle beenden“ beendet alle laufenden Entsperrungen auf einmal (Cooldown startet sofort)
+- Automatische Tests für Domain-Erkennung, Zeitpläne, Limits, Sperren und Block-Seiten-Server; der Build läuft nur, wenn alle Tests bestehen
+- Release-Workflow kann zusätzlich manuell mit Versionsnummer gestartet werden
+
 ## [1.0.0]
 
 Erste Version.

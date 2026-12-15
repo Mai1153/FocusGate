@@ -8,7 +8,12 @@ let package = Package(
         .executableTarget(
             name: "FocusGate",
             path: "Sources/FocusGate"
-        )
+        ),
+        .testTarget(
+            name: "FocusGateTests",
+            dependencies: ["FocusGate"],
+            path: "Tests/FocusGateTests"
+        ),
     ],
     swiftLanguageModes: [.v5]
 )
