@@ -165,13 +165,16 @@ enum LockKind: String, Codable, CaseIterable, Identifiable {
         case .password:
             "Nur mit Passwort entsperrbar. Tipp: Lass eine andere Person das Passwort festlegen."
         case .timer:
-            "Gesperrt für eine feste Dauer ab jetzt. Danach wird die Sperre automatisch aufgehoben."
+            "Zum Entsperren muss ein Countdown ablaufen – aber nur, solange das FocusGate-Fenster vorne ist. Wechselst du die App oder das Fenster, beginnt der Countdown wieder von vorne. Nebenbei etwas anderes machen geht also nicht."
         case .date:
             "Gesperrt bis zu einem festen Zeitpunkt in der Zukunft. Stärkste Variante – es gibt keinen Weg, früher zu entsperren."
         case .delay:
-            "Zum Entsperren läuft ein Countdown – aber nur, solange FocusGate im Vordergrund ist und du nichts anderes machst. Wechselst du die App oder das Fenster, beginnt der Countdown von vorne."
+            "Wie Timer: Der Countdown läuft nur, solange das FocusGate-Fenster vorne ist, und beginnt bei jedem Wechsel von vorne."
         }
     }
+
+    /// Kinds offered when creating a new lock ("delay" is kept for older configurations only).
+    static let creatable: [LockKind] = [.password, .timer, .date]
 }
 
 struct LockConfig: Codable, Hashable {
@@ -180,6 +183,8 @@ struct LockConfig: Codable, Hashable {
     var salt: String?
     var until: Date?
     var delayMinutes: Int?
+    /// Timer locks: length of the foreground countdown.
+    var durationSeconds: Double?
     var unlockRequestedAt: Date?
     /// Delay locks: the countdown only runs while FocusGate is frontmost and restarts otherwise.
     var requiresAttention = true
@@ -190,7 +195,7 @@ struct LockConfig: Codable, Hashable {
         self.createdAt = createdAt
     }
 
-    enum CodingKeys: String, CodingKey { case kind, passwordHash, salt, until, delayMinutes, unlockRequestedAt, requiresAttention, createdAt }
+    enum CodingKeys: String, CodingKey { case kind, passwordHash, salt, until, delayMinutes, durationSeconds, unlockRequestedAt, requiresAttention, createdAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -202,6 +207,14 @@ struct LockConfig: Codable, Hashable {
         unlockRequestedAt = c.value(.unlockRequestedAt, default: nil)
         requiresAttention = c.value(.requiresAttention, default: true)
         createdAt = c.value(.createdAt, default: Date())
+        durationSeconds = c.value(.durationSeconds, default: nil)
+        if kind == .timer && durationSeconds == nil, let until {
+            // Timer locks of version ≤ 1.2 ran in the background until `until`.
+            // From 1.3 on they are a foreground countdown of the same length.
+            durationSeconds = max(60, until.timeIntervalSince(createdAt))
+            self.until = nil
+            requiresAttention = true
+        }
     }
 
     static func password(_ password: String, now: Date) -> LockConfig {
@@ -214,7 +227,8 @@ struct LockConfig: Codable, Hashable {
 
     static func timer(seconds: TimeInterval, now: Date) -> LockConfig {
         var lock = LockConfig(kind: .timer, createdAt: now)
-        lock.until = now.addingTimeInterval(seconds)
+        lock.durationSeconds = seconds
+        lock.requiresAttention = true
         return lock
     }
 
@@ -245,7 +259,22 @@ struct LockConfig: Codable, Hashable {
         return requested.addingTimeInterval(TimeInterval((delayMinutes ?? 0) * 60))
     }
 
+    /// True if the lock is released by a countdown that only runs while FocusGate is in front.
+    var isAttendedCountdown: Bool {
+        (kind == .timer && durationSeconds != nil) || (kind == .delay && requiresAttention)
+    }
+
+    /// Length of the foreground countdown.
+    var countdownSeconds: TimeInterval {
+        switch kind {
+        case .timer: durationSeconds ?? 0
+        case .delay: TimeInterval((delayMinutes ?? 0) * 60)
+        default: 0
+        }
+    }
+
     func isActive(at now: Date) -> Bool {
+        if isAttendedCountdown { return true } // released only by AppStore after the countdown
         switch kind {
         case .password:
             return true
@@ -253,7 +282,6 @@ struct LockConfig: Codable, Hashable {
             guard let until else { return false }
             return now < until
         case .delay:
-            if requiresAttention { return true } // released only by AppStore after an attended countdown
             guard let unlockAt = delayedUnlockAt else { return true }
             return now < unlockAt
         }
@@ -263,6 +291,8 @@ struct LockConfig: Codable, Hashable {
         switch kind {
         case .password:
             return "Gesperrt mit Passwort"
+        case .timer where isAttendedCountdown:
+            return "Gesperrt – Entsperren per Countdown (\(Fmt.longDuration(countdownSeconds)), läuft nur im Vordergrund)"
         case .timer, .date:
             guard let until else { return "Gesperrt" }
             return "Gesperrt bis \(Fmt.dateTime(until)) (noch \(Fmt.longDuration(until.timeIntervalSince(now))))"

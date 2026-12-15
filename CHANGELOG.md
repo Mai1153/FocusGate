@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0]
+
+- **Timer-Sperre läuft nur noch im Vordergrund:** Der Countdown zum Aufheben einer Timer-Sperre (für Blocker und für den App-Schutz) läuft nur, solange das FocusGate-Fenster vorne und aktiv ist. Wechselst du die App oder das Fenster, öffnest das Menüleisten-Menü, minimierst das Fenster, wechselst den Space, sperrst den Bildschirm oder der Mac schläft, beginnt er wieder **von vorne**. Nebenbei etwas anderes am Computer machen ist damit nicht mehr möglich.
+- Der Countdown startet automatisch, sobald die Sperre im Fenster angezeigt wird und das Fenster vorne ist.
+- Bestehende Timer-Sperren werden automatisch umgestellt: Ihre ursprüngliche Dauer wird zur Länge des Countdowns.
+- Die Sperr-Art „Wartezeit“ ist in „Timer“ aufgegangen (bestehende Wartezeit-Sperren funktionieren weiter wie Timer).
+
 ## [1.2.0]
 
 - **Entsperr-Countdown nur im Vordergrund:** Bei Sperren der Art „Wartezeit“ (früher „Verzögerung“) läuft der Countdown nur noch, solange das FocusGate-Fenster vorne ist. Sobald du die App oder das Fenster wechselst, das Fenster minimierst, den Bildschirm sperrst, den Space wechselst oder der Mac schläft, beginnt er von vorne. Bestehende Sperren dieser Art verhalten sich automatisch so.

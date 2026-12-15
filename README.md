@@ -49,9 +49,8 @@ Jeder Blocker kann **gesperrt** werden – dann lässt er sich nicht mehr bearbe
 | Art | Entsperrung |
 |---|---|
 | Passwort | nur mit Passwort (am besten von einer anderen Person festgelegt) |
-| Timer | automatisch nach Ablauf einer Dauer |
+| Timer | Countdown, der **nur läuft, solange das FocusGate-Fenster vorne ist** – bei jedem App- oder Fensterwechsel beginnt er von vorne |
 | Zeitpunkt | erst zu einem festgelegten Datum/Uhrzeit – stärkste Variante |
-| Wartezeit | Countdown starten – er läuft **nur, solange das FocusGate-Fenster vorne ist**. Wechselst du App oder Fenster, beginnt er von vorne |
 
 Der **App-Schutz** nutzt dieselben Optionen und verhindert, dass FocusGate beendet wird. Auch solange irgendein Blocker gesperrt ist, lässt sich die App nicht beenden.
 

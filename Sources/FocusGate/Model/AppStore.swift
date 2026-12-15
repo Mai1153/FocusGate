@@ -58,6 +58,7 @@ final class AppStore: ObservableObject {
     @Published private(set) var attended: [LockOwner: AttendedCountdown] = [:]
     /// Countdowns that were reset because FocusGate lost focus.
     @Published private(set) var attendedResets: Set<LockOwner> = []
+    private var lastAttendedReset: [LockOwner: Date] = [:]
 
     let decisions = DecisionBox()
     private let storage = SecureStorage()
@@ -108,10 +109,10 @@ final class AppStore: ObservableObject {
     private func apply(_ cfg: ConfigData) {
         rules = cfg.rules
         settings = cfg.settings
-        for i in rules.indices where rules[i].lock?.requiresAttention == true {
+        for i in rules.indices where rules[i].lock?.isAttendedCountdown == true {
             rules[i].lock?.unlockRequestedAt = nil
         }
-        if settings.appLock?.requiresAttention == true {
+        if settings.appLock?.isAttendedCountdown == true {
             settings.appLock?.unlockRequestedAt = nil
         }
     }
@@ -363,11 +364,12 @@ final class AppStore: ObservableObject {
     }
 
     func requestDelayedUnlock(_ id: UUID) {
-        guard let i = rules.firstIndex(where: { $0.id == id }), let lock = rules[i].lock, lock.kind == .delay else { return }
-        if lock.requiresAttention {
+        guard let i = rules.firstIndex(where: { $0.id == id }), let lock = rules[i].lock else { return }
+        if lock.isAttendedCountdown {
             startAttended(.rule(id))
             return
         }
+        guard lock.kind == .delay else { return }
         rules[i].lock?.unlockRequestedAt = now
         configDidChange()
     }
@@ -390,9 +392,12 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func startAttended(_ owner: LockOwner) {
+    /// Starts (or restarts from the beginning) the foreground countdown of a lock.
+    func startAttended(_ owner: LockOwner) {
         let t = TrustedClock.shared.now
-        guard NSApp.isActive else { return }
+        guard attended[owner] == nil, lock(for: owner)?.isAttendedCountdown == true else { return }
+        guard NSApp.isActive, let window = NSApp.keyWindow, window.isVisible,
+              window.occlusionState.contains(.visible) else { return }
         attended[owner] = AttendedCountdown(start: t, lastBeat: t)
         attendedResets.remove(owner)
     }
@@ -414,6 +419,13 @@ final class AppStore: ObservableObject {
         guard attended[owner] != nil else { return }
         attended[owner] = nil
         attendedResets.insert(owner)
+        lastAttendedReset[owner] = TrustedClock.shared.now
+    }
+
+    /// True for a few seconds after a countdown was reset (to show a hint).
+    func wasRecentlyReset(_ owner: LockOwner) -> Bool {
+        guard let at = lastAttendedReset[owner] else { return false }
+        return TrustedClock.shared.now.timeIntervalSince(at) < 8
     }
 
     func resetAllAttended() {
@@ -422,8 +434,7 @@ final class AppStore: ObservableObject {
 
     func attendedRemaining(_ owner: LockOwner) -> TimeInterval? {
         guard let c = attended[owner], let lock = lock(for: owner) else { return nil }
-        let total = TimeInterval((lock.delayMinutes ?? 0) * 60)
-        return max(0, total - TrustedClock.shared.now.timeIntervalSince(c.start))
+        return max(0, lock.countdownSeconds - TrustedClock.shared.now.timeIntervalSince(c.start))
     }
 
     /// Returns true if a lock was released.
@@ -432,7 +443,7 @@ final class AppStore: ObservableObject {
         let t = TrustedClock.shared.now
         var released = false
         for (owner, c) in attended {
-            guard let lock = lock(for: owner), lock.kind == .delay else {
+            guard let lock = lock(for: owner), lock.isAttendedCountdown else {
                 attended[owner] = nil
                 continue
             }
@@ -441,8 +452,7 @@ final class AppStore: ObservableObject {
                 resetAttended(owner)
                 continue
             }
-            let total = TimeInterval((lock.delayMinutes ?? 0) * 60)
-            if c.lastBeat.timeIntervalSince(c.start) >= total {
+            if c.lastBeat.timeIntervalSince(c.start) >= lock.countdownSeconds {
                 attended[owner] = nil
                 switch owner {
                 case .rule(let id):
@@ -548,11 +558,12 @@ final class AppStore: ObservableObject {
     }
 
     func requestDelayedAppUnlock() {
-        guard let lock = settings.appLock, lock.kind == .delay else { return }
-        if lock.requiresAttention {
+        guard let lock = settings.appLock else { return }
+        if lock.isAttendedCountdown {
             startAttended(.app)
             return
         }
+        guard lock.kind == .delay else { return }
         settings.appLock?.unlockRequestedAt = now
         configDidChange()
     }

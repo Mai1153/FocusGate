@@ -92,9 +92,16 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertTrue(pw.verify(password: "geheim123"))
         XCTAssertFalse(pw.verify(password: "falsch"))
 
+        // Timer: a foreground countdown – it never runs out in the background.
         let timer = LockConfig.timer(seconds: 3600, now: now)
-        XCTAssertTrue(timer.isActive(at: now.addingTimeInterval(3599)))
-        XCTAssertFalse(timer.isActive(at: now.addingTimeInterval(3601)))
+        XCTAssertTrue(timer.isAttendedCountdown)
+        XCTAssertEqual(timer.countdownSeconds, 3600)
+        XCTAssertTrue(timer.isActive(at: now.addingTimeInterval(10 * 3600)))
+
+        let date = LockConfig.date(now.addingTimeInterval(3600), now: now)
+        XCTAssertFalse(date.isAttendedCountdown)
+        XCTAssertTrue(date.isActive(at: now.addingTimeInterval(3599)))
+        XCTAssertFalse(date.isActive(at: now.addingTimeInterval(3601)))
 
         // Attended (default): never expires by wall-clock time, only via the foreground countdown.
         var attended = LockConfig.delay(minutes: 30, now: now)
@@ -176,5 +183,15 @@ final class CoreLogicTests: XCTestCase {
         let json = #"{"kind":"delay","delayMinutes":10,"createdAt":0}"#
         let lock = try JSONDecoder().decode(LockConfig.self, from: Data(json.utf8))
         XCTAssertTrue(lock.requiresAttention)
+    }
+
+    func testLegacyTimerLockBecomesForegroundCountdown() throws {
+        // Written by version 1.2: timer with an end date, 2 hours after creation.
+        let json = #"{"kind":"timer","until":7200,"createdAt":0}"#
+        let lock = try JSONDecoder().decode(LockConfig.self, from: Data(json.utf8))
+        XCTAssertTrue(lock.isAttendedCountdown)
+        XCTAssertEqual(lock.countdownSeconds, 7200)
+        XCTAssertNil(lock.until)
+        XCTAssertTrue(lock.isActive(at: Date(timeIntervalSinceReferenceDate: 99_999)))
     }
 }
