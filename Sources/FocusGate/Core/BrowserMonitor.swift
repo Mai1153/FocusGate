@@ -60,10 +60,10 @@ final class BrowserMonitor {
             if info == nil, httpHandlers.contains(bid), app.activationPolicy == .regular {
                 info = BrowserInfo(bundleID: bid, name: app.localizedName ?? bid, engine: .accessibility)
             }
-            guard var browser = info else { continue }
-            if browser.engine.usesAppleScript && appleScriptFallbackToAX.contains(bid) {
-                browser = BrowserInfo(bundleID: bid, name: browser.name, engine: .accessibility)
-            }
+            guard let found = info else { continue }
+            let browser = found.engine.usesAppleScript && appleScriptFallbackToAX.contains(bid)
+                ? BrowserInfo(bundleID: bid, name: found.name, engine: .accessibility)
+                : found
             if !browser.engine.usesAppleScript { axBrowserRunning = true }
 
             guard snapshot.hasRules else { continue }
