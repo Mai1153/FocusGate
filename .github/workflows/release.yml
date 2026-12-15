@@ -12,13 +12,17 @@ on:
         description: 'Optional: Commit, aus dem gebaut wird (Standard: aktueller Stand)'
         required: false
         default: ''
+      runner:
+        description: 'macOS-Server (z. B. macos-15-intel, macos-latest, macos-15, macos-26)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
   release:
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ github.event.inputs.runner || vars.MACOS_RUNNER || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
