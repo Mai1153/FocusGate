@@ -13,7 +13,7 @@ on:
         required: false
         default: ''
       runner:
-        description: 'macOS-Server (z. B. macos-15-intel, macos-latest, macos-15, macos-26)'
+        description: 'macOS-Server (Standard: macos-15 (Apple Silicon); Alternativen: macos-26, macos-15-intel)'
         required: false
         default: ''
 
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: ${{ github.event.inputs.runner || vars.MACOS_RUNNER || 'macos-15-intel' }}
+    runs-on: ${{ github.event.inputs.runner || vars.MACOS_RUNNER || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
         with:
