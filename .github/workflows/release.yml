@@ -8,6 +8,10 @@ on:
       version:
         description: 'Version ohne "v", z. B. 1.0.0'
         required: true
+      commit:
+        description: 'Optional: Commit, aus dem gebaut wird (Standard: aktueller Stand)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -17,6 +21,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.commit || github.sha }}
       - name: Determine version
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
@@ -27,8 +33,16 @@ jobs:
           VERSION="${VERSION#v}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+      - name: Run tests
+        run: if [ -d Tests ]; then swift test; else echo "keine Tests in dieser Version"; fi
       - name: Build app
         run: scripts/build_app.sh "$VERSION" "${GITHUB_RUN_NUMBER}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FocusGate-${{ env.VERSION }}
+          path: |
+            build/*.zip
+            build/*.dmg
       - name: Release notes from CHANGELOG
         run: |
           awk -v v="$VERSION" '
@@ -46,10 +60,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "build/FocusGate-$VERSION.dmg" "build/FocusGate-$VERSION.zip" --clobber
+            exit 0
+          fi
           gh release create "$TAG" \
             "build/FocusGate-$VERSION.dmg" \
             "build/FocusGate-$VERSION.zip" \
-            --target "$GITHUB_SHA" \
+            --target "$(git rev-parse HEAD)" \
             --title "FocusGate $VERSION" \
             --notes-file notes.md \
             --latest
