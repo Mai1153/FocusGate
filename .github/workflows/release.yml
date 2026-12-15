@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          scripts/build_app.sh "$VERSION" "${GITHUB_RUN_NUMBER}"
+      - name: Release notes from CHANGELOG
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if (index($0, "[" v "]")) { found=1; next } }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ---
+          **Installation:** `FocusGate-<version>.dmg` herunterladen, öffnen und FocusGate in den Ordner „Programme“ ziehen.
+          Beim ersten Start: *Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“* (die App ist ad-hoc signiert, nicht notarisiert).
+          NOTES
+          cat notes.md
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "build/FocusGate-$VERSION.dmg" \
+            "build/FocusGate-$VERSION.zip" \
+            --title "FocusGate $VERSION" \
+            --notes-file notes.md
