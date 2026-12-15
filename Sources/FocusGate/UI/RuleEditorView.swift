@@ -265,6 +265,7 @@ struct RuleEditorView: View {
         Section {
             if let lock = stored?.lock, lock.isActive(at: store.now) {
                 LockStatusView(
+                    owner: .rule(ruleID),
                     lock: lock,
                     now: store.now,
                     onPassword: { store.unlockRule(ruleID, password: $0) },

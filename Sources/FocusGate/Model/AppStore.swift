@@ -27,6 +27,17 @@ enum RuleRuntime: Equatable {
     case limit(LimitStatus)
 }
 
+enum LockOwner: Hashable {
+    case rule(UUID)
+    case app
+}
+
+/// A running "attended" unlock countdown. It only advances while FocusGate is in front.
+struct AttendedCountdown: Equatable {
+    var start: Date
+    var lastBeat: Date
+}
+
 struct MonitorIssues: Equatable {
     var automationDenied: [String] = []
     var accessibilityMissing = false
@@ -43,6 +54,10 @@ final class AppStore: ObservableObject {
     @Published private(set) var now = Date()
     @Published private(set) var tamperDetected = false
     @Published var monitorIssues = MonitorIssues()
+    /// Running attended unlock countdowns (never persisted – a restart resets them).
+    @Published private(set) var attended: [LockOwner: AttendedCountdown] = [:]
+    /// Countdowns that were reset because FocusGate lost focus.
+    @Published private(set) var attendedResets: Set<LockOwner> = []
 
     let decisions = DecisionBox()
     private let storage = SecureStorage()
@@ -93,6 +108,12 @@ final class AppStore: ObservableObject {
     private func apply(_ cfg: ConfigData) {
         rules = cfg.rules
         settings = cfg.settings
+        for i in rules.indices where rules[i].lock?.requiresAttention == true {
+            rules[i].lock?.unlockRequestedAt = nil
+        }
+        if settings.appLock?.requiresAttention == true {
+            settings.appLock?.unlockRequestedAt = nil
+        }
     }
 
     private func saveConfig() {
@@ -153,6 +174,7 @@ final class AppStore: ObservableObject {
         let today = Fmt.dayKey(now)
         var stateChanged = false
         var configChanged = false
+        if processAttendedCountdowns() { configChanged = true }
 
         for (id, var st) in states {
             var changed = false
@@ -341,15 +363,101 @@ final class AppStore: ObservableObject {
     }
 
     func requestDelayedUnlock(_ id: UUID) {
-        guard let i = rules.firstIndex(where: { $0.id == id }), rules[i].lock?.kind == .delay else { return }
+        guard let i = rules.firstIndex(where: { $0.id == id }), let lock = rules[i].lock, lock.kind == .delay else { return }
+        if lock.requiresAttention {
+            startAttended(.rule(id))
+            return
+        }
         rules[i].lock?.unlockRequestedAt = now
         configDidChange()
     }
 
     func cancelDelayedUnlock(_ id: UUID) {
+        attended[.rule(id)] = nil
         guard let i = rules.firstIndex(where: { $0.id == id }), rules[i].lock?.kind == .delay else { return }
-        rules[i].lock?.unlockRequestedAt = nil
-        configDidChange()
+        if rules[i].lock?.unlockRequestedAt != nil {
+            rules[i].lock?.unlockRequestedAt = nil
+            configDidChange()
+        }
+    }
+
+    // MARK: Attended countdowns (lock countdown only runs while FocusGate is in front)
+
+    func lock(for owner: LockOwner) -> LockConfig? {
+        switch owner {
+        case .rule(let id): return rule(id)?.lock
+        case .app: return settings.appLock
+        }
+    }
+
+    private func startAttended(_ owner: LockOwner) {
+        let t = TrustedClock.shared.now
+        guard NSApp.isActive else { return }
+        attended[owner] = AttendedCountdown(start: t, lastBeat: t)
+        attendedResets.remove(owner)
+    }
+
+    /// Called every second by the visible lock view while its window is key and FocusGate is active.
+    func attendBeat(_ owner: LockOwner) {
+        guard var c = attended[owner] else { return }
+        guard NSApp.isActive, !NSApp.isHidden,
+              let window = NSApp.keyWindow, window.isVisible, window.occlusionState.contains(.visible) else {
+            resetAttended(owner)
+            return
+        }
+        c.lastBeat = TrustedClock.shared.now
+        attended[owner] = c
+    }
+
+    /// Stops a running countdown; it has to be started again from the beginning.
+    func resetAttended(_ owner: LockOwner) {
+        guard attended[owner] != nil else { return }
+        attended[owner] = nil
+        attendedResets.insert(owner)
+    }
+
+    func resetAllAttended() {
+        for owner in attended.keys { resetAttended(owner) }
+    }
+
+    func attendedRemaining(_ owner: LockOwner) -> TimeInterval? {
+        guard let c = attended[owner], let lock = lock(for: owner) else { return nil }
+        let total = TimeInterval((lock.delayMinutes ?? 0) * 60)
+        return max(0, total - TrustedClock.shared.now.timeIntervalSince(c.start))
+    }
+
+    /// Returns true if a lock was released.
+    private func processAttendedCountdowns() -> Bool {
+        guard !attended.isEmpty else { return false }
+        let t = TrustedClock.shared.now
+        var released = false
+        for (owner, c) in attended {
+            guard let lock = lock(for: owner), lock.kind == .delay else {
+                attended[owner] = nil
+                continue
+            }
+            // No heartbeat for a moment (app in background, window switched, Mac asleep …) → start over.
+            if t.timeIntervalSince(c.lastBeat) > 2.5 {
+                resetAttended(owner)
+                continue
+            }
+            let total = TimeInterval((lock.delayMinutes ?? 0) * 60)
+            if c.lastBeat.timeIntervalSince(c.start) >= total {
+                attended[owner] = nil
+                switch owner {
+                case .rule(let id):
+                    if let i = rules.firstIndex(where: { $0.id == id }) {
+                        rules[i].lock = nil
+                        Notifier.post("Sperre aufgehoben", "Der Blocker „\(rules[i].name)“ kann wieder bearbeitet werden.")
+                    }
+                case .app:
+                    settings.appLock = nil
+                    Notifier.post("App-Schutz aufgehoben", "FocusGate kann wieder beendet werden.")
+                }
+                released = true
+            }
+        }
+        return released
     }
 
     private func configDidChange() {
@@ -440,13 +548,18 @@ final class AppStore: ObservableObject {
     }
 
     func requestDelayedAppUnlock() {
-        guard settings.appLock?.kind == .delay else { return }
+        guard let lock = settings.appLock, lock.kind == .delay else { return }
+        if lock.requiresAttention {
+            startAttended(.app)
+            return
+        }
         settings.appLock?.unlockRequestedAt = now
         configDidChange()
     }
 
     func cancelDelayedAppUnlock() {
-        guard settings.appLock?.kind == .delay else { return }
+        attended[.app] = nil
+        guard settings.appLock?.kind == .delay, settings.appLock?.unlockRequestedAt != nil else { return }
         settings.appLock?.unlockRequestedAt = nil
         configDidChange()
     }

@@ -50,7 +50,7 @@ struct LockCreationSheet: View {
                 case .date:
                     DatePicker("Gesperrt bis", selection: $date, in: Date().addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
                 case .delay:
-                    MinutesField(title: "Wartezeit nach Anforderung", value: $delayMinutes, range: 1...1440, step: 5)
+                    MinutesField(title: "Dauer des Countdowns", value: $delayMinutes, range: 1...1440, step: 5)
                 }
             }
 
@@ -102,6 +102,10 @@ struct LockCreationSheet: View {
 }
 
 struct LockStatusView: View {
+    @EnvironmentObject var store: AppStore
+    @Environment(\.appearsActive) private var appearsActive
+
+    let owner: LockOwner
     let lock: LockConfig
     let now: Date
     var onPassword: (String) -> Bool
@@ -133,12 +137,57 @@ struct LockStatusView: View {
                 Text("Es gibt keine Möglichkeit, diese Sperre vorzeitig aufzuheben.")
                     .font(.caption).foregroundStyle(.secondary)
             case .delay:
-                if lock.unlockRequestedAt == nil {
+                if lock.requiresAttention {
+                    attendedControls
+                } else if lock.unlockRequestedAt == nil {
                     Button("Entsperrung anfordern") { onRequest() }
                 } else {
                     Button("Anforderung zurückziehen") { onCancel() }
                 }
             }
+        }
+        .onChange(of: store.now) { _, _ in
+            guard store.attended[owner] != nil else { return }
+            if appearsActive && NSApp.isActive {
+                store.attendBeat(owner)
+            } else {
+                store.resetAttended(owner)
+            }
+        }
+        .onChange(of: appearsActive) { _, active in
+            if !active { store.resetAttended(owner) }
+        }
+        .onDisappear {
+            store.resetAttended(owner)
+        }
+    }
+
+    @ViewBuilder
+    private var attendedControls: some View {
+        let total = TimeInterval((lock.delayMinutes ?? 0) * 60)
+        if let remaining = store.attendedRemaining(owner) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(Fmt.countdown(remaining))
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.tint)
+                ProgressView(value: total > 0 ? 1 - remaining / total : 1)
+                Text("Bleib in diesem Fenster. Sobald du die App oder das Fenster wechselst, den Bildschirm sperrst oder der Mac schläft, beginnt der Countdown von vorne.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Abbrechen") { onCancel() }
+            }
+        } else {
+            if store.attendedResets.contains(owner) {
+                WarningBox(text: "Der Countdown wurde zurückgesetzt, weil FocusGate nicht mehr im Vordergrund war.")
+            }
+            Button {
+                onRequest()
+            } label: {
+                Label("Entsperr-Countdown starten (\(Fmt.minutes(lock.delayMinutes ?? 0)))", systemImage: "timer")
+            }
+            Text("Der Countdown läuft nur, solange dieses Fenster vorne ist – du kannst nebenbei nichts anderes machen.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 

@@ -196,6 +196,41 @@ final class AXBrowser {
         return desc.contains("address") || desc.contains("adresse") || desc.contains("url") || desc.contains("search or enter")
     }
 
+    /// Selects a (background) tab so that it becomes visible to the regular scan.
+    /// Used for Firefox-based browsers, whose background tabs are not exposed via Accessibility.
+    @discardableResult
+    func selectTab(windowTitleHint: String, tabTitle: String, index: Int) -> Bool {
+        enableAccessibilityIfNeeded()
+        let windows = AX.elements(app, kAXWindowsAttribute).filter { !PiPCloser.isPiPWindow($0) }
+        var target: AXUIElement?
+        if !windowTitleHint.isEmpty {
+            target = windows.first { (AX.string($0, kAXTitleAttribute) ?? "").hasPrefix(windowTitleHint) }
+        }
+        if target == nil && windows.count == 1 { target = windows.first }
+        guard let window = target else { return false }
+        var tabs: [AXUIElement] = []
+        var budget = 3000
+        collectTabs(window, depth: 0, budget: &budget, into: &tabs)
+        let match = tabs.first { !tabTitle.isEmpty && AX.string($0, kAXTitleAttribute) == tabTitle }
+            ?? (index < tabs.count ? tabs[index] : nil)
+        guard let tab = match else { return false }
+        return AXUIElementPerformAction(tab, kAXPressAction as CFString) == .success
+    }
+
+    private func collectTabs(_ el: AXUIElement, depth: Int, budget: inout Int, into tabs: inout [AXUIElement]) {
+        guard depth < 30, budget > 0 else { return }
+        budget -= 1
+        let role = AX.string(el, kAXRoleAttribute) ?? ""
+        if role == "AXWebArea" { return }
+        if role == kAXRadioButtonRole && AX.string(el, kAXSubroleAttribute) == "AXTabButton" {
+            tabs.append(el)
+            return
+        }
+        for child in AX.elements(el, kAXChildrenAttribute) {
+            collectTabs(child, depth: depth + 1, budget: &budget, into: &tabs)
+        }
+    }
+
     /// Navigates the given window to `url` by typing into the address bar.
     func redirect(window: AXUIElement, to url: String) {
         guard let running = NSRunningApplication(processIdentifier: pid) else { return }
@@ -213,5 +248,52 @@ final class AXBrowser {
         Keys.press(kVK_ForwardDelete) // removes an autofill suggestion, if any
         Keys.press(kVK_Return)
         cachedBars.removeAll()
+    }
+}
+
+/// Finds and closes picture-in-picture windows, so videos of blocked sites cannot keep playing.
+enum PiPCloser {
+    private static let titles = ["picture-in-picture", "picture in picture", "bild-im-bild", "bild im bild", "bild-in-bild"]
+    private static let closeWords = ["close", "schließen", "schliessen"]
+
+    static func isPiPWindow(_ window: AXUIElement) -> Bool {
+        let title = (AX.string(window, kAXTitleAttribute) ?? "").lowercased()
+        return titles.contains { title.contains($0) }
+    }
+
+    /// Closes PiP windows of the process. With `all`, every window of the process is closed
+    /// (used for Apple's PIPAgent, which only hosts PiP windows).
+    @discardableResult
+    static func close(pid: pid_t, all: Bool) -> Int {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 1.0)
+        var closed = 0
+        for window in AX.elements(app, kAXWindowsAttribute) where all || isPiPWindow(window) {
+            if let raw = AX.attr(window, kAXCloseButtonAttribute), CFGetTypeID(raw) == AXUIElementGetTypeID(),
+               AXUIElementPerformAction(raw as! AXUIElement, kAXPressAction as CFString) == .success {
+                closed += 1
+                continue
+            }
+            var budget = 300
+            if let button = findCloseButton(window, depth: 0, budget: &budget),
+               AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
+                closed += 1
+            }
+        }
+        return closed
+    }
+
+    private static func findCloseButton(_ el: AXUIElement, depth: Int, budget: inout Int) -> AXUIElement? {
+        guard depth < 8, budget > 0 else { return nil }
+        budget -= 1
+        if AX.string(el, kAXRoleAttribute) == kAXButtonRole {
+            let label = [AX.string(el, kAXDescriptionAttribute), AX.string(el, kAXTitleAttribute), AX.string(el, kAXHelpAttribute)]
+                .compactMap { $0?.lowercased() }.joined(separator: " ")
+            if closeWords.contains(where: { label.contains($0) }) { return el }
+        }
+        for child in AX.elements(el, kAXChildrenAttribute) {
+            if let found = findCloseButton(child, depth: depth + 1, budget: &budget) { return found }
+        }
+        return nil
     }
 }

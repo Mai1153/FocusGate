@@ -51,7 +51,7 @@ Jeder Blocker kann **gesperrt** werden – dann lässt er sich nicht mehr bearbe
 | Passwort | nur mit Passwort (am besten von einer anderen Person festgelegt) |
 | Timer | automatisch nach Ablauf einer Dauer |
 | Zeitpunkt | erst zu einem festgelegten Datum/Uhrzeit – stärkste Variante |
-| Verzögerung | Entsperrung anfordern, wirksam erst nach einer Wartezeit |
+| Wartezeit | Countdown starten – er läuft **nur, solange das FocusGate-Fenster vorne ist**. Wechselst du App oder Fenster, beginnt er von vorne |
 
 Der **App-Schutz** nutzt dieselben Optionen und verhindert, dass FocusGate beendet wird. Auch solange irgendein Blocker gesperrt ist, lässt sich die App nicht beenden.
 
@@ -61,6 +61,7 @@ Der **App-Schutz** nutzt dieselben Optionen und verhindert, dass FocusGate beend
 - **Manipulationssichere Uhr:** Sperren, Cooldowns und Limits laufen auf einer eigenen, monotonen Uhr, die mit der Internetzeit abgeglichen wird. Das Verstellen der Systemzeit hilft nicht.
 - **Signierte Einstellungen:** Die Konfiguration ist mit einer HMAC-Signatur geschützt und dreifach gespeichert. Manuelle Änderungen oder Löschen werden erkannt und rückgängig gemacht.
 - **Privates Surfen** (Inkognito / Privates Fenster) wird ebenfalls blockiert.
+- **Bild-in-Bild:** Beim Blockieren werden auch die Bild-in-Bild-Fenster des Browsers geschlossen, damit Videos nicht weiterlaufen.
 - **Strenger Modus:** Browser, die FocusGate nicht überwachen kann (z. B. weil die Berechtigung entzogen wurde), werden sofort beendet.
 - **Unbekannte Browser** (alle Apps, die Web-Links öffnen können) werden automatisch erkannt und über die Bedienungshilfen überwacht.
 
@@ -69,7 +70,7 @@ Der **App-Schutz** nutzt dieselben Optionen und verhindert, dass FocusGate beend
 ## Wie es technisch funktioniert
 
 - **Safari & Chromium-Browser:** FocusGate liest per AppleScript die Adressen aller Tabs (auch Hintergrund-Tabs) und setzt bei blockierten Seiten die URL des Tabs auf die Blockiert-Seite.
-- **Firefox-basierte & andere Browser:** Über die Bedienungshilfen-API wird die angezeigte Adresse gelesen; zum Umleiten wird die Adresse der Blockiert-Seite in die Adressleiste eingegeben.
+- **Firefox-basierte & andere Browser:** Über die Bedienungshilfen-API wird die angezeigte Adresse gelesen; zum Umleiten wird die Adresse der Blockiert-Seite in die Adressleiste eingegeben. Hintergrund-Tabs von Firefox, Zen, LibreWolf, Waterfox und Floorp werden über die Sitzungsdatei des Browsers erkannt (bis ca. 15 s Verzögerung, ohne private Fenster).
 - **Blockiert-Seite:** Ein winziger HTTP-Server läuft nur lokal auf `127.0.0.1` und liefert die Seite inkl. Entsperr-Buttons aus.
 - Der Vordergrund-Browser wird 4× pro Sekunde geprüft, Hintergrund-Browser alle 1,5 Sekunden.
 

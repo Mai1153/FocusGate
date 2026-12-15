@@ -19,6 +19,8 @@ final class BrowserMonitor {
     private var axNeeded = false
     private var terminated: [String] = []
     private var appleScriptFallbackToAX = Set<String>()
+    /// After a redirect, picture-in-picture windows of that browser are closed for a few seconds.
+    private var pipSweeps: [pid_t: (until: Date, systemPiP: Bool)] = [:]
 
     // scriptQueue only
     private var scripters: [String: AppleScriptBrowser] = [:]
@@ -27,6 +29,9 @@ final class BrowserMonitor {
     // per queue throttles
     private var scriptRedirects: [String: Date] = [:]
     private var axRedirects: [String: Date] = [:]
+    // axQueue only: Firefox session files
+    private var sessionCache: [String: (modified: Date, windows: [FirefoxSession.Window])] = [:]
+    private var backgroundTabActions: [String: Date] = [:]
 
     var onIssues: ((MonitorIssues) -> Void)?
 
@@ -76,6 +81,11 @@ final class BrowserMonitor {
                 continue
             }
 
+            if browser.engine == .gecko && tickCount % 16 == 0 {
+                let pid = app.processIdentifier
+                axQueue.async { [weak self] in self?.checkFirefoxBackgroundTabs(browser, pid: pid) }
+            }
+
             let key = "\(bid)#\(app.processIdentifier)"
             guard !busy.contains(key) else { continue }
             busy.insert(key)
@@ -91,6 +101,8 @@ final class BrowserMonitor {
             }
         }
 
+        if tickCount % 2 == 0 { runPiPSweeps() }
+
         if tickCount % 8 == 0 {
             let issues = MonitorIssues(
                 automationDenied: Array(deniedAutomation.values).sorted(),
@@ -98,6 +110,28 @@ final class BrowserMonitor {
                 terminatedApps: terminated
             )
             onIssues?(issues)
+        }
+    }
+
+    /// Remember to close PiP windows of a browser that just had a tab redirected (main thread).
+    private func schedulePiPSweep(pid: pid_t, engine: BrowserEngine) {
+        pipSweeps[pid] = (Date().addingTimeInterval(6), engine == .safari)
+    }
+
+    private func runPiPSweeps() {
+        let now = Date()
+        pipSweeps = pipSweeps.filter { $0.value.until > now }
+        guard !pipSweeps.isEmpty, AX.isTrusted else { return }
+        let targets = pipSweeps
+        let pipAgent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.PIPAgent").first?.processIdentifier
+        axQueue.async {
+            for (pid, sweep) in targets {
+                PiPCloser.close(pid: pid, all: false)
+                if sweep.systemPiP, let agent = pipAgent {
+                    // Safari & other WebKit browsers use the system PiP window.
+                    PiPCloser.close(pid: agent, all: true)
+                }
+            }
         }
     }
 
@@ -141,9 +175,11 @@ final class BrowserMonitor {
             break
         }
         let failures = scripter.consecutiveFailures
+        let redirectedCount = redirected
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.busy.remove(key)
+            if redirectedCount > 0 { self.schedulePiPSweep(pid: app.processIdentifier, engine: browser.engine) }
             switch result {
             case .ok:
                 self.deniedAutomation[browser.bundleID] = nil
@@ -175,6 +211,7 @@ final class BrowserMonitor {
         let scans = ax.scan()
         let snapshot = decisions.get()
         let now = TrustedClock.shared.now
+        var redirected = 0
         outer: for scan in scans {
             for candidate in scan.candidates {
                 guard let parts = URLParts(candidate), !parts.isLocal,
@@ -184,12 +221,50 @@ final class BrowserMonitor {
                 axRedirects[throttleKey] = Date()
                 let target = registry.blockURL(original: parts.normalizedURL, ruleID: ruleID)
                 ax.redirect(window: scan.window, to: target)
+                redirected += 1
                 continue outer
             }
         }
         if axRedirects.count > 500 { axRedirects.removeAll() }
+        let redirectedCount = redirected
         DispatchQueue.main.async { [weak self] in
             self?.busy.remove(key)
+            if redirectedCount > 0 { self?.schedulePiPSweep(pid: pid, engine: browser.engine) }
+        }
+    }
+
+    /// Firefox only exposes the visible tab via Accessibility. Background tabs (e.g. a YouTube
+    /// video playing behind another tab or in picture-in-picture) are found in the session file;
+    /// such a tab is brought to the front so the regular scan redirects it.
+    private func checkFirefoxBackgroundTabs(_ browser: BrowserInfo, pid: pid_t) {
+        guard AX.isTrusted, let file = FirefoxSession.newestSessionFile(for: browser.bundleID) else { return }
+        let windows: [FirefoxSession.Window]
+        if let cached = sessionCache[browser.bundleID], cached.modified == file.modified {
+            windows = cached.windows
+        } else {
+            guard let loaded = FirefoxSession.load(file.url) else { return }
+            sessionCache[browser.bundleID] = (file.modified, loaded)
+            windows = loaded
+        }
+        let snapshot = decisions.get()
+        guard snapshot.hasRules else { return }
+        let now = TrustedClock.shared.now
+        backgroundTabActions = backgroundTabActions.filter { Date().timeIntervalSince($0.value) < 60 }
+        for window in windows {
+            for tab in window.tabs where !tab.selected {
+                guard let parts = URLParts(tab.url), !parts.isLocal,
+                      snapshot.blockingRule(for: parts, now: now) != nil else { continue }
+                let actionKey = "\(browser.bundleID)|\(tab.url)|\(tab.index)"
+                // The session file lags up to ~15 s behind; don't act on the same tab twice.
+                guard backgroundTabActions[actionKey] == nil else { continue }
+                backgroundTabActions[actionKey] = Date()
+                let ax = axBrowsers[pid] ?? AXBrowser(info: browser, pid: pid)
+                axBrowsers[pid] = ax
+                if ax.selectTab(windowTitleHint: window.selectedTitle, tabTitle: tab.title, index: tab.index) {
+                    DispatchQueue.main.async { [weak self] in self?.schedulePiPSweep(pid: pid, engine: browser.engine) }
+                    return // one tab per round; the regular scan redirects it right away
+                }
+            }
         }
     }
 }

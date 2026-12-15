@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0]
+
+- **Entsperr-Countdown nur im Vordergrund:** Bei Sperren der Art „Wartezeit“ (früher „Verzögerung“) läuft der Countdown nur noch, solange das FocusGate-Fenster vorne ist. Sobald du die App oder das Fenster wechselst, das Fenster minimierst, den Bildschirm sperrst, den Space wechselst oder der Mac schläft, beginnt er von vorne. Bestehende Sperren dieser Art verhalten sich automatisch so.
+- **Bild-in-Bild:** Wird ein Tab blockiert, schließt FocusGate zusätzlich die Bild-in-Bild-Fenster dieses Browsers (auch das systemweite Bild-in-Bild von Safari). Videos blockierter Seiten laufen so nicht weiter.
+- **Firefox, Zen, LibreWolf, Waterfox, Floorp – Hintergrund-Tabs:** Bisher wurde nur der sichtbare Tab erkannt. Jetzt liest FocusGate die Sitzungsdatei des Browsers und findet auch blockierte Seiten in Hintergrund-Tabs (z. B. ein YouTube-Video, das im Bild-in-Bild-Fenster weiterläuft). Solche Tabs werden nach vorne geholt und umgeleitet (Verzögerung bis ca. 15 Sekunden; private Fenster sind davon ausgenommen).
+- Weitere Tests (Firefox-Sitzungsdatei, Sperren)
+
 ## [1.1.0]
 
 - Menüleiste: „Alle beenden“ beendet alle laufenden Entsperrungen auf einmal (Cooldown startet sofort)

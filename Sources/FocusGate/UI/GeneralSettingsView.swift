@@ -39,6 +39,7 @@ struct GeneralSettingsView: View {
             Section {
                 if let lock = store.settings.appLock, lock.isActive(at: store.now) {
                     LockStatusView(
+                        owner: .app,
                         lock: lock,
                         now: store.now,
                         onPassword: { store.unlockApp(password: $0) },

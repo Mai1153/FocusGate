@@ -59,6 +59,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WindowOpener.shared.open()
         }
 
+        // Attended lock countdowns start over as soon as FocusGate is no longer in front.
+        let resetCountdowns: (Notification) -> Void = { _ in AppStore.shared.resetAllAttended() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main, using: resetCountdowns)
+        NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main, using: resetCountdowns)
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main, using: resetCountdowns)
+        NotificationCenter.default.addObserver(forName: NSWindow.didMiniaturizeNotification, object: nil, queue: .main, using: resetCountdowns)
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main, using: resetCountdowns)
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main, using: resetCountdowns
+        )
+
         if !store.settings.onboardingDone {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 WindowOpener.shared.open()

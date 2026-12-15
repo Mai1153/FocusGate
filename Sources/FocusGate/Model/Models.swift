@@ -156,7 +156,7 @@ enum LockKind: String, Codable, CaseIterable, Identifiable {
         case .password: "Passwort"
         case .timer: "Timer"
         case .date: "Zeitpunkt"
-        case .delay: "Verzögerung"
+        case .delay: "Wartezeit"
         }
     }
 
@@ -169,7 +169,7 @@ enum LockKind: String, Codable, CaseIterable, Identifiable {
         case .date:
             "Gesperrt bis zu einem festen Zeitpunkt in der Zukunft. Stärkste Variante – es gibt keinen Weg, früher zu entsperren."
         case .delay:
-            "Die Entsperrung muss angefordert werden und wird erst nach Ablauf der Wartezeit wirksam."
+            "Zum Entsperren läuft ein Countdown – aber nur, solange FocusGate im Vordergrund ist und du nichts anderes machst. Wechselst du die App oder das Fenster, beginnt der Countdown von vorne."
         }
     }
 }
@@ -181,6 +181,8 @@ struct LockConfig: Codable, Hashable {
     var until: Date?
     var delayMinutes: Int?
     var unlockRequestedAt: Date?
+    /// Delay locks: the countdown only runs while FocusGate is frontmost and restarts otherwise.
+    var requiresAttention = true
     var createdAt: Date
 
     init(kind: LockKind, createdAt: Date) {
@@ -188,7 +190,7 @@ struct LockConfig: Codable, Hashable {
         self.createdAt = createdAt
     }
 
-    enum CodingKeys: String, CodingKey { case kind, passwordHash, salt, until, delayMinutes, unlockRequestedAt, createdAt }
+    enum CodingKeys: String, CodingKey { case kind, passwordHash, salt, until, delayMinutes, unlockRequestedAt, requiresAttention, createdAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -198,6 +200,7 @@ struct LockConfig: Codable, Hashable {
         until = c.value(.until, default: nil)
         delayMinutes = c.value(.delayMinutes, default: nil)
         unlockRequestedAt = c.value(.unlockRequestedAt, default: nil)
+        requiresAttention = c.value(.requiresAttention, default: true)
         createdAt = c.value(.createdAt, default: Date())
     }
 
@@ -250,6 +253,7 @@ struct LockConfig: Codable, Hashable {
             guard let until else { return false }
             return now < until
         case .delay:
+            if requiresAttention { return true } // released only by AppStore after an attended countdown
             guard let unlockAt = delayedUnlockAt else { return true }
             return now < unlockAt
         }
@@ -266,7 +270,7 @@ struct LockConfig: Codable, Hashable {
             if let unlockAt = delayedUnlockAt {
                 return "Entsperrung angefordert – wirksam in \(Fmt.countdown(unlockAt.timeIntervalSince(now)))"
             }
-            return "Gesperrt (Entsperrung dauert \(Fmt.minutes(delayMinutes ?? 0)))"
+            return "Gesperrt (Entsperren dauert \(Fmt.minutes(delayMinutes ?? 0))\(requiresAttention ? " im Vordergrund" : ""))"
         }
     }
 }
