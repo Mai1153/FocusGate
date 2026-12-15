@@ -3,6 +3,11 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version ohne "v", z. B. 1.0.0'
+        required: true
 
 permissions:
   contents: write
@@ -12,13 +17,20 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build app
+      - name: Determine version
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          scripts/build_app.sh "$VERSION" "${GITHUB_RUN_NUMBER}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+      - name: Build app
+        run: scripts/build_app.sh "$VERSION" "${GITHUB_RUN_NUMBER}"
       - name: Release notes from CHANGELOG
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
           awk -v v="$VERSION" '
             /^## / { if (found) exit; if (index($0, "[" v "]")) { found=1; next } }
             found { print }
@@ -34,9 +46,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "$TAG" \
             "build/FocusGate-$VERSION.dmg" \
             "build/FocusGate-$VERSION.zip" \
+            --target "$GITHUB_SHA" \
             --title "FocusGate $VERSION" \
-            --notes-file notes.md
+            --notes-file notes.md \
+            --latest

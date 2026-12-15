@@ -83,7 +83,7 @@ scripts/build_app.sh 1.0.0
 
 Ergebnis: `build/FocusGate.app`, `build/FocusGate-1.0.0.dmg` und `.zip`.
 
-Releases entstehen automatisch per GitHub Actions, sobald ein Tag `vX.Y.Z` gepusht wird (siehe `.github/workflows/release.yml`).
+Releases entstehen per GitHub Actions: entweder durch Pushen eines Tags `vX.Y.Z` oder über *Actions → Release → Run workflow* mit der Versionsnummer (siehe `.github/workflows/release.yml`).
 
 ## Deinstallieren
 
