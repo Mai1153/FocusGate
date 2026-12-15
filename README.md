@@ -60,7 +60,6 @@ Der **App-Schutz** nutzt dieselben Optionen und verhindert, dass FocusGate beend
 - **Manipulationssichere Uhr:** Sperren, Cooldowns und Limits laufen auf einer eigenen, monotonen Uhr, die mit der Internetzeit abgeglichen wird. Das Verstellen der Systemzeit hilft nicht.
 - **Signierte Einstellungen:** Die Konfiguration ist mit einer HMAC-Signatur geschützt und dreifach gespeichert. Manuelle Änderungen oder Löschen werden erkannt und rückgängig gemacht.
 - **Privates Surfen** (Inkognito / Privates Fenster) wird ebenfalls blockiert.
-- **Bild-in-Bild:** Beim Blockieren werden auch die Bild-in-Bild-Fenster des Browsers geschlossen, damit Videos nicht weiterlaufen.
 - **Strenger Modus:** Browser, die FocusGate nicht überwachen kann (z. B. weil die Berechtigung entzogen wurde), werden sofort beendet.
 - **Unbekannte Browser** (alle Apps, die Web-Links öffnen können) werden automatisch erkannt und über die Bedienungshilfen überwacht.
 
@@ -69,7 +68,7 @@ Der **App-Schutz** nutzt dieselben Optionen und verhindert, dass FocusGate beend
 ## Wie es technisch funktioniert
 
 - **Safari & Chromium-Browser:** FocusGate liest per AppleScript die Adressen aller Tabs (auch Hintergrund-Tabs) und setzt bei blockierten Seiten die URL des Tabs auf die Blockiert-Seite.
-- **Firefox-basierte & andere Browser:** Über die Bedienungshilfen-API wird die angezeigte Adresse gelesen; zum Umleiten wird die Adresse der Blockiert-Seite in die Adressleiste eingegeben. Hintergrund-Tabs von Firefox, Zen, LibreWolf, Waterfox und Floorp werden über die Sitzungsdatei des Browsers erkannt (bis ca. 15 s Verzögerung, ohne private Fenster).
+- **Firefox-basierte & andere Browser:** Über die Bedienungshilfen-API wird die angezeigte Adresse gelesen; zum Umleiten wird die Adresse der Blockiert-Seite in die Adressleiste eingegeben.
 - **Blockiert-Seite:** Ein winziger HTTP-Server läuft nur lokal auf `127.0.0.1` und liefert die Seite inkl. Entsperr-Buttons aus.
 - Der Vordergrund-Browser wird 4× pro Sekunde geprüft, Hintergrund-Browser alle 1,5 Sekunden.
 

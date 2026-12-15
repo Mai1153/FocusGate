@@ -134,51 +134,6 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertNil(HTTPRequest.parse(Data("POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\n{}".utf8)))
     }
 
-    /// Builds an LZ4 block that only contains literals (valid input for COMPRESSION_LZ4_RAW).
-    private func mozLz4(_ text: String) -> Data {
-        let bytes = Array(text.utf8)
-        var block: [UInt8] = []
-        if bytes.count < 15 {
-            block.append(UInt8(bytes.count << 4))
-        } else {
-            block.append(0xF0)
-            var rest = bytes.count - 15
-            while rest >= 255 { block.append(255); rest -= 255 }
-            block.append(UInt8(rest))
-        }
-        block += bytes
-        var data = Data("mozLz40\0".utf8)
-        let n = UInt32(bytes.count)
-        data += [UInt8(n & 0xff), UInt8((n >> 8) & 0xff), UInt8((n >> 16) & 0xff), UInt8(n >> 24)]
-        data += block
-        return data
-    }
-
-    func testMozLz4Decoding() {
-        XCTAssertEqual(FirefoxSession.decodeMozLz4(mozLz4("hello")), Data("hello".utf8))
-        XCTAssertNil(FirefoxSession.decodeMozLz4(Data("not lz4".utf8)))
-    }
-
-    func testFirefoxSessionParsing() throws {
-        let json = """
-        {"windows":[{"selected":2,"tabs":[
-          {"index":2,"entries":[{"url":"https://example.com","title":"Ex"},{"url":"https://www.youtube.com/watch?v=1","title":"Video - YouTube"}]},
-          {"index":1,"entries":[{"url":"https://news.example.org","title":"News"}]}
-        ]}]}
-        """
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("fg-test-recovery.jsonlz4")
-        try mozLz4(json).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-        let windows = try XCTUnwrap(FirefoxSession.load(file))
-        XCTAssertEqual(windows.count, 1)
-        let tabs = windows[0].tabs
-        XCTAssertEqual(tabs.count, 2)
-        XCTAssertEqual(tabs[0].url, "https://www.youtube.com/watch?v=1") // current history entry
-        XCTAssertFalse(tabs[0].selected)
-        XCTAssertTrue(tabs[1].selected)
-        XCTAssertEqual(windows[0].selectedTitle, "News")
-    }
-
     func testOldLocksDecodeAsAttended() throws {
         let json = #"{"kind":"delay","delayMinutes":10,"createdAt":0}"#
         let lock = try JSONDecoder().decode(LockConfig.self, from: Data(json.utf8))

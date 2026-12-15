@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0]
+
+Basiert wieder auf **Version 1.0.0** – nur mit dem neuen Timer aus 1.3.0.
+
+- Die Browser-Überwachung ist wieder exakt die aus 1.0.0. Die Änderungen aus 1.2.0 (Schließen von Bild-in-Bild-Fenstern, Erkennung von Firefox-Hintergrund-Tabs über die Sitzungsdatei) sind entfernt, weil die Blockierung damit in manchen Browsern unzuverlässig wurde.
+- Der Button „Alle beenden“ aus 1.1.0 ist ebenfalls entfernt.
+- **Beibehalten aus 1.3.0:** Der Countdown einer Timer-Sperre (für Blocker und App-Schutz) läuft nur, solange das FocusGate-Fenster vorne und aktiv ist, und beginnt bei jedem App- oder Fensterwechsel, beim Minimieren, Space-Wechsel, Sperren des Bildschirms oder Ruhezustand wieder von vorne. Er startet automatisch, sobald die Sperre im Fenster angezeigt wird. Alte Timer-Sperren werden automatisch umgestellt.
+
 ## [1.3.0]
 
 - **Timer-Sperre läuft nur noch im Vordergrund:** Der Countdown zum Aufheben einer Timer-Sperre (für Blocker und für den App-Schutz) läuft nur, solange das FocusGate-Fenster vorne und aktiv ist. Wechselst du die App oder das Fenster, öffnest das Menüleisten-Menü, minimierst das Fenster, wechselst den Space, sperrst den Bildschirm oder der Mac schläft, beginnt er wieder **von vorne**. Nebenbei etwas anderes am Computer machen ist damit nicht mehr möglich.
