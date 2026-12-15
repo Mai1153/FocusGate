@@ -61,13 +61,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # Release already exists (e.g. created in the web UI): attach files and notes.
             gh release upload "$TAG" "build/FocusGate-$VERSION.dmg" "build/FocusGate-$VERSION.zip" --clobber
-            exit 0
+            gh release edit "$TAG" --title "FocusGate $VERSION" --notes-file notes.md
+          else
+            gh release create "$TAG" \
+              "build/FocusGate-$VERSION.dmg" \
+              "build/FocusGate-$VERSION.zip" \
+              --target "$(git rev-parse HEAD)" \
+              --title "FocusGate $VERSION" \
+              --notes-file notes.md
           fi
-          gh release create "$TAG" \
-            "build/FocusGate-$VERSION.dmg" \
-            "build/FocusGate-$VERSION.zip" \
-            --target "$(git rev-parse HEAD)" \
-            --title "FocusGate $VERSION" \
-            --notes-file notes.md \
-            --latest
+      - name: Mark highest version as latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST=$(gh release list --limit 100 --json tagName,isDraft,isPrerelease \
+            --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName' | sort -V | tail -1)
+          echo "Latest: $LATEST"
+          gh release edit "$LATEST" --latest
