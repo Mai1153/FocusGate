@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0]
+
+- **Sperren greifen automatisch wieder:** Entsperren (Passwort, abgelaufener Countdown oder erreichter Zeitpunkt) öffnet eine Sperre nur noch **vorübergehend**. Sie wird automatisch wieder aktiv, sobald das FocusGate-Fenster nicht mehr aktiv ist (App- oder Fensterwechsel, Menüleisten-Menü, Minimieren, Space-Wechsel, Bildschirmsperre, Ruhezustand), du einen anderen Blocker bzw. die Einstellungen öffnest oder FocusGate neu startet. Gilt für Blocker und den App-Schutz.
+- Solange eine Sperre geöffnet ist, gibt es „Wieder sperren“ und „Sperre dauerhaft entfernen“. Nur so wird eine Sperre endgültig aufgehoben.
+- Sperren bis zu einem Zeitpunkt werden nach Ablauf nicht mehr automatisch gelöscht, sondern lassen sich per „Sperre öffnen“ vorübergehend öffnen.
+- Die Browser-Überwachung ist unverändert (wie in 1.0.0 / 1.4.0).
+
 ## [1.4.0]
 
 Basiert wieder auf **Version 1.0.0** – nur mit dem neuen Timer aus 1.3.0.

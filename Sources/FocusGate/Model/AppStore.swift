@@ -58,6 +58,8 @@ final class AppStore: ObservableObject {
     @Published private(set) var attended: [LockOwner: AttendedCountdown] = [:]
     /// Countdowns that were reset because FocusGate lost focus.
     @Published private(set) var attendedResets: Set<LockOwner> = []
+    /// Locks that are temporarily open. In memory only, so a restart engages every lock again.
+    @Published private(set) var openLocks: Set<LockOwner> = []
     private var lastAttendedReset: [LockOwner: Date] = [:]
 
     let decisions = DecisionBox()
@@ -174,8 +176,7 @@ final class AppStore: ObservableObject {
         now = TrustedClock.shared.now
         let today = Fmt.dayKey(now)
         var stateChanged = false
-        var configChanged = false
-        if processAttendedCountdowns() { configChanged = true }
+        _ = processAttendedCountdowns()
 
         for (id, var st) in states {
             var changed = false
@@ -212,22 +213,11 @@ final class AppStore: ObservableObject {
             }
         }
 
-        // Expire locks whose time has passed.
-        for i in rules.indices {
-            if let lock = rules[i].lock, lock.kind != .password, !lock.isActive(at: now) {
-                rules[i].lock = nil
-                configChanged = true
-                Notifier.post("Sperre aufgehoben", "Der Blocker „\(rules[i].name)“ kann wieder bearbeitet werden.")
-            }
-        }
-        if let lock = settings.appLock, lock.kind != .password, !lock.isActive(at: now) {
-            settings.appLock = nil
-            configChanged = true
-            Notifier.post("App-Schutz aufgehoben", "FocusGate kann wieder beendet werden.")
-        }
+        // Locks are never removed automatically. Once their condition is met they can be opened
+        // temporarily (see `openLocks`); removing them for good is an explicit action.
+        for owner in openLocks where lock(for: owner) == nil { openLocks.remove(owner) }
 
-        if stateChanged || configChanged { publishDecisions() }
-        if configChanged { saveConfig() }
+        if stateChanged { publishDecisions() }
         if stateChanged { saveState() }
 
         if tickCount % 10 == 0 { TrustedClock.shared.persist() }
@@ -285,14 +275,17 @@ final class AppStore: ObservableObject {
 
     var hasActiveSession: Bool { !activeSessions.isEmpty }
 
-    var isAppLocked: Bool { settings.appLock?.isActive(at: now) ?? false }
+    var isAppLocked: Bool { isLockEngaged(.app) }
 
-    var lockedRules: [BlockRule] { rules.filter { $0.isEnabled && $0.isLocked(at: now) } }
+    var lockedRules: [BlockRule] { rules.filter { $0.isEnabled && isRuleLocked($0) } }
+
+    /// True if the rule has a lock that is not temporarily opened.
+    func isRuleLocked(_ rule: BlockRule) -> Bool { isLockEngaged(.rule(rule.id)) }
 
     var isQuitBlocked: Bool { isAppLocked || !lockedRules.isEmpty }
 
     var quitBlockedReason: String {
-        if let lock = settings.appLock, lock.isActive(at: now) {
+        if isAppLocked, let lock = settings.appLock {
             return "App-Schutz aktiv – \(lock.statusText(at: now))."
         }
         if let r = lockedRules.first {
@@ -310,7 +303,7 @@ final class AppStore: ObservableObject {
 
     func updateRule(_ updated: BlockRule) throws {
         guard let i = rules.firstIndex(where: { $0.id == updated.id }) else { throw StoreError.invalid("Blocker nicht gefunden.") }
-        if rules[i].isLocked(at: now) {
+        if isRuleLocked(rules[i]) {
             throw StoreError.locked("Dieser Blocker ist gesperrt und kann nicht geändert werden.")
         }
         var r = updated
@@ -341,8 +334,10 @@ final class AppStore: ObservableObject {
 
     func deleteRule(_ id: UUID) throws {
         guard let r = rule(id) else { return }
-        if r.isLocked(at: now) { throw StoreError.locked("Dieser Blocker ist gesperrt und kann nicht gelöscht werden.") }
+        if isRuleLocked(r) { throw StoreError.locked("Dieser Blocker ist gesperrt und kann nicht gelöscht werden.") }
         rules.removeAll { $0.id == id }
+        openLocks.remove(.rule(id))
+        attended[.rule(id)] = nil
         states[id] = nil
         configDidChange()
         saveState()
@@ -350,16 +345,15 @@ final class AppStore: ObservableObject {
 
     func lockRule(_ id: UUID, with lock: LockConfig) throws {
         guard let i = rules.firstIndex(where: { $0.id == id }) else { return }
-        if rules[i].isLocked(at: now) { throw StoreError.locked("Der Blocker ist bereits gesperrt.") }
+        if rules[i].lock != nil { throw StoreError.locked("Der Blocker ist bereits gesperrt.") }
         guard rules[i].isEnabled else { throw StoreError.invalid("Nur aktivierte Blocker können gesperrt werden.") }
         rules[i].lock = lock
         configDidChange()
     }
 
     func unlockRule(_ id: UUID, password: String) -> Bool {
-        guard let i = rules.firstIndex(where: { $0.id == id }), let lock = rules[i].lock, lock.verify(password: password) else { return false }
-        rules[i].lock = nil
-        configDidChange()
+        guard let lock = rule(id)?.lock, lock.verify(password: password) else { return false }
+        openLock(.rule(id))
         return true
     }
 
@@ -381,6 +375,80 @@ final class AppStore: ObservableObject {
             rules[i].lock?.unlockRequestedAt = nil
             configDidChange()
         }
+    }
+
+    // MARK: Temporarily opened locks
+    //
+    // Unlocking (password, countdown, date reached) only opens a lock temporarily. It engages again as
+    // soon as the FocusGate window is no longer active, another blocker is opened, or the app restarts.
+    // Only while a lock is open can it be removed for good – and only explicitly.
+
+    func isLockOpen(_ owner: LockOwner) -> Bool { openLocks.contains(owner) && lock(for: owner) != nil }
+
+    func isLockEngaged(_ owner: LockOwner) -> Bool { lock(for: owner) != nil && !openLocks.contains(owner) }
+
+    private func openLock(_ owner: LockOwner) {
+        attended[owner] = nil
+        attendedResets.remove(owner)
+        openLocks.insert(owner)
+    }
+
+    /// Opens a lock whose condition is already met (date reached, requested delay elapsed).
+    func openFulfilledLock(_ owner: LockOwner) {
+        guard let lock = lock(for: owner), !lock.isAttendedCountdown, lock.kind != .password,
+              !lock.isActive(at: TrustedClock.shared.now) else { return }
+        openLock(owner)
+    }
+
+    func relock(_ owner: LockOwner) {
+        guard openLocks.remove(owner) != nil else { return }
+        attended[owner] = nil
+        // A requested delay has to be requested (and waited for) again.
+        switch owner {
+        case .rule(let id):
+            if let i = rules.firstIndex(where: { $0.id == id }), rules[i].lock?.kind == .delay, rules[i].lock?.unlockRequestedAt != nil {
+                rules[i].lock?.unlockRequestedAt = nil
+                configDidChange()
+            }
+        case .app:
+            if settings.appLock?.kind == .delay, settings.appLock?.unlockRequestedAt != nil {
+                settings.appLock?.unlockRequestedAt = nil
+                configDidChange()
+            }
+        }
+    }
+
+    func relockAll(except keep: LockOwner? = nil) {
+        for owner in openLocks where owner != keep { relock(owner) }
+    }
+
+    /// Re-locks every open lock unless the key window is still FocusGate's main window (or one of its sheets,
+    /// e.g. a confirmation dialog). The menu bar panel and alerts are NSPanels and do not count.
+    func relockIfFocusLeft() {
+        guard !openLocks.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if NSApp.isActive, !NSApp.isHidden, let key = NSApp.keyWindow, key.isVisible {
+                let root = key.sheetParent ?? key
+                if !(root is NSPanel), root.isVisible, !root.isMiniaturized { return }
+            }
+            self.relockAll()
+        }
+    }
+
+    /// Removes an open lock for good.
+    func removeLock(_ owner: LockOwner) throws {
+        guard isLockOpen(owner) else { throw StoreError.locked("Die Sperre muss zuerst entsperrt werden.") }
+        switch owner {
+        case .rule(let id):
+            guard let i = rules.firstIndex(where: { $0.id == id }) else { return }
+            rules[i].lock = nil
+        case .app:
+            settings.appLock = nil
+        }
+        openLocks.remove(owner)
+        attended[owner] = nil
+        configDidChange()
     }
 
     // MARK: Attended countdowns (lock countdown only runs while FocusGate is in front)
@@ -437,7 +505,7 @@ final class AppStore: ObservableObject {
         return max(0, lock.countdownSeconds - TrustedClock.shared.now.timeIntervalSince(c.start))
     }
 
-    /// Returns true if a lock was released.
+    /// Returns true if a lock was opened.
     private func processAttendedCountdowns() -> Bool {
         guard !attended.isEmpty else { return false }
         let t = TrustedClock.shared.now
@@ -453,17 +521,7 @@ final class AppStore: ObservableObject {
                 continue
             }
             if c.lastBeat.timeIntervalSince(c.start) >= lock.countdownSeconds {
-                attended[owner] = nil
-                switch owner {
-                case .rule(let id):
-                    if let i = rules.firstIndex(where: { $0.id == id }) {
-                        rules[i].lock = nil
-                        Notifier.post("Sperre aufgehoben", "Der Blocker „\(rules[i].name)“ kann wieder bearbeitet werden.")
-                    }
-                case .app:
-                    settings.appLock = nil
-                    Notifier.post("App-Schutz aufgehoben", "FocusGate kann wieder beendet werden.")
-                }
+                openLock(owner)
                 released = true
             }
         }
@@ -545,15 +603,14 @@ final class AppStore: ObservableObject {
     }
 
     func lockApp(_ lock: LockConfig) throws {
-        if isAppLocked { throw StoreError.locked("Der App-Schutz ist bereits aktiv.") }
+        if settings.appLock != nil { throw StoreError.locked("Der App-Schutz ist bereits aktiv.") }
         settings.appLock = lock
         configDidChange()
     }
 
     func unlockApp(password: String) -> Bool {
         guard let lock = settings.appLock, lock.verify(password: password) else { return false }
-        settings.appLock = nil
-        configDidChange()
+        openLock(.app)
         return true
     }
 

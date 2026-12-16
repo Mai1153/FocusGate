@@ -22,7 +22,8 @@ struct RuleEditorView: View {
     }
 
     private var stored: BlockRule? { store.rule(ruleID) }
-    private var locked: Bool { stored?.isLocked(at: store.now) ?? false }
+    private var locked: Bool { stored.map { store.isRuleLocked($0) } ?? false }
+    private var lockOpen: Bool { store.isLockOpen(.rule(ruleID)) }
 
     private var normalizedDraft: BlockRule {
         var r = draft
@@ -45,6 +46,13 @@ struct RuleEditorView: View {
                     WarningBox(
                         text: "Dieser Blocker ist gesperrt und kann nicht bearbeitet, deaktiviert oder gelöscht werden. \(lock.statusText(at: store.now))",
                         color: .blue, symbol: "lock.fill"
+                    )
+                }
+            } else if lockOpen {
+                Section {
+                    WarningBox(
+                        text: "Die Sperre ist vorübergehend geöffnet. Sie greift automatisch wieder, sobald du das Fenster verlässt oder einen anderen Blocker öffnest.",
+                        color: .green, symbol: "lock.open.fill"
                     )
                 }
             }
@@ -263,7 +271,7 @@ struct RuleEditorView: View {
 
     private var lockSection: some View {
         Section {
-            if let lock = stored?.lock, lock.isActive(at: store.now) {
+            if let lock = stored?.lock {
                 LockStatusView(
                     owner: .rule(ruleID),
                     lock: lock,

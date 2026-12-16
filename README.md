@@ -52,6 +52,8 @@ Jeder Blocker kann **gesperrt** werden – dann lässt er sich nicht mehr bearbe
 | Timer | Countdown, der **nur läuft, solange das FocusGate-Fenster vorne ist** – bei jedem App- oder Fensterwechsel beginnt er von vorne |
 | Zeitpunkt | erst zu einem festgelegten Datum/Uhrzeit – stärkste Variante |
 
+**Entsperren öffnet eine Sperre nur vorübergehend.** Sie greift automatisch wieder, sobald das FocusGate-Fenster nicht mehr aktiv ist (App- oder Fensterwechsel, Menüleisten-Menü, Minimieren, Bildschirmsperre, Ruhezustand), du einen anderen Blocker öffnest oder FocusGate neu startet. Dauerhaft entfernen lässt sich eine Sperre nur, während sie geöffnet ist – über „Sperre dauerhaft entfernen“.
+
 Der **App-Schutz** nutzt dieselben Optionen und verhindert, dass FocusGate beendet wird. Auch solange irgendein Blocker gesperrt ist, lässt sich die App nicht beenden.
 
 ### Schutz vor Umgehung

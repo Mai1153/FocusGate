@@ -59,11 +59,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WindowOpener.shared.open()
         }
 
-        // Attended lock countdowns start over as soon as FocusGate is no longer in front.
-        let resetCountdowns: (Notification) -> Void = { _ in AppStore.shared.resetAllAttended() }
+        // Attended lock countdowns start over and temporarily opened locks engage again
+        // as soon as FocusGate is no longer in front.
+        let resetCountdowns: (Notification) -> Void = { _ in
+            AppStore.shared.resetAllAttended()
+            AppStore.shared.relockAll()
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main, using: resetCountdowns)
         NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main, using: resetCountdowns)
-        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main, using: resetCountdowns)
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in
+            AppStore.shared.resetAllAttended()
+            // A sheet of the main window (e.g. a confirmation) keeps an open lock open; anything else re-locks.
+            AppStore.shared.relockIfFocusLeft()
+        }
         NotificationCenter.default.addObserver(forName: NSWindow.didMiniaturizeNotification, object: nil, queue: .main, using: resetCountdowns)
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.activeSpaceDidChangeNotification] {

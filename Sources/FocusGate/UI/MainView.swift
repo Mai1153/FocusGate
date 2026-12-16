@@ -80,8 +80,8 @@ struct RuleRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(rule.name).lineLimit(1)
-                    if rule.isLocked(at: store.now) {
-                        Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary)
+                    if rule.lock != nil {
+                        Image(systemName: store.isRuleLocked(rule) ? "lock.fill" : "lock.open.fill").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 Text(display.text)
